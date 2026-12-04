@@ -1,8 +1,13 @@
 from flask import Flask, request, jsonify
+from flask_cors import CORS
 import storage
 import logic
 
 app = Flask(__name__)
+CORS(app, origins=[
+    "https://paylist.pp.ua",
+    "http://localhost:8080"
+])
 storage.init()
 
 
