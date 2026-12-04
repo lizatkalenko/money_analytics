@@ -59,34 +59,39 @@ def delete_payment(payment_id):
 def edit_payment(payment_id):
     data = request.get_json(silent=True)
 
-    if data is None:
-        return jsonify({"error": "очікується JSON"}), 400
+    if not isinstance(data, dict) or not data:
+        return jsonify({"error": "очікується непорожній JSON-об'єкт"}), 400
 
     allowed_fields = ("name", "category", "amount", "due_date", "status")
 
-    if len(data) != 1:
-        return jsonify({"error": "потрібно передати одне поле"}), 400
+    for field in data:
+        if field not in allowed_fields:
+            return jsonify({"error": f"невідоме поле: {field}"}), 400
 
-    field = next(iter(data))
+    updates = data.copy()
 
-    if field not in allowed_fields:
-        return jsonify({"error": "невідоме поле"}), 400
-
-    value = data[field]
-
-    if field == "amount":
+    if "amount" in updates:
         try:
-            value = float(value)
+            updates["amount"] = float(updates["amount"])
         except (ValueError, TypeError):
             return jsonify({"error": "amount має бути числом"}), 400
 
-        if value < 0:
+        if updates["amount"] < 0:
             return jsonify({"error": "сума не може бути від'ємною"}), 400
 
-    if storage.update_payment(payment_id, field, value):
-        return jsonify({"updated": payment_id})
+    for field in ("name", "category", "due_date", "status"):
+        if field in updates:
+            if not isinstance(updates[field], str):
+                return jsonify({"error": f"{field} має бути текстом"}), 400
 
-    return jsonify({"error": "платіж не знайдено"}), 404
+            if not updates[field].strip():
+                return jsonify({"error": f"{field} не може бути порожнім"}), 400
+
+    for field, value in updates.items():
+        if not storage.update_payment(payment_id, field, value):
+            return jsonify({"error": "платіж не знайдено"}), 404
+
+    return jsonify({"updated": payment_id})
 
 @app.get("/report")
 def report():
