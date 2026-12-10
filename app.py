@@ -1,7 +1,14 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, abort
 from flask_cors import CORS
 import storage
 import logic
+import os
+
+ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN")
+
+def require_admin():
+    if request.headers.get("X-Admin-Token") != ADMIN_TOKEN:
+        abort(403)
 
 app = Flask(__name__)
 CORS(app, origins=[
@@ -47,16 +54,17 @@ def add_payment():
     new_id = storage.add(payment)
     return jsonify({"id": new_id}), 201
 
-
-@app.delete("/payments/<int:payment_id>")
+@app.delete("/admin/payments/<int:payment_id>")
 def delete_payment(payment_id):
+    require_admin()
+
     if storage.delete_payment(payment_id):
         return jsonify({"deleted": payment_id})
-
     return jsonify({"error": "платіж не знайдено"}), 404
 
-@app.put("/payments/<int:payment_id>")
+@app.put("/admin/payments/<int:payment_id>")
 def edit_payment(payment_id):
+    require_admin()
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict) or not data:
