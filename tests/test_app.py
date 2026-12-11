@@ -1,18 +1,32 @@
 import os
+import sqlite3
 import pytest
-
-TOKEN = "test-token"
-ADMIN = {"X-Admin-Token": TOKEN}
 
 
 @pytest.fixture
-def client(tmp_path):
+def app_module(tmp_path):
     os.environ["DB_PATH"] = str(tmp_path / "test.db")   # порожня база на кожен тест
-    os.environ["ADMIN_TOKEN"] = TOKEN
+    os.environ["SECRET_KEY"] = "test-secret"
     import app
     app.storage.init()
     app.app.config["TESTING"] = True
-    return app.app.test_client()
+    # у тестах немає https і домену paylist.pp.ua, тому кукі потрібно полегшити
+    app.app.config["SESSION_COOKIE_DOMAIN"] = None
+    app.app.config["SESSION_COOKIE_SECURE"] = False
+    return app
+
+
+def register(app_module, login):
+    """Новий клієнт зі своїми кукі: реєструється й одразу входить у сесію."""
+    c = app_module.app.test_client()
+    r = c.post("/register", json={"login": login, "password": "password123"})
+    assert r.status_code == 201
+    return c
+
+
+@pytest.fixture
+def client(app_module):
+    return register(app_module, "alice")
 
 
 def new_payment(**changes):
@@ -76,25 +90,32 @@ def test_report_totals(client):
     assert report["paid"] == 100
     assert report["by_category"] == {"підписки": 150}
 
-
-def test_admin_delete_requires_token(client):
-    client.post("/payments", json=new_payment())
-    assert client.delete("/admin/payments/1").status_code == 403
-    assert client.delete("/admin/payments/1", headers=ADMIN).status_code == 200
-
-
-def test_admin_delete_missing_returns_404(client):
-    assert client.delete("/admin/payments/999", headers=ADMIN).status_code == 404
-
-
-def test_admin_log_records_add_and_delete(client):
-    client.post("/payments", json=new_payment())
-    client.delete("/admin/payments/1", headers=ADMIN)
-    r = client.get("/admin/log", headers=ADMIN)
+def test_register_and_login(app_module):
+    c = app_module.app.test_client()
+    r = c.post("/register", json={"login": "carol", "password": "password123"})
+    assert r.status_code == 201
+    c.post("/logout")
+    assert c.get("/payments").status_code == 401
+    r = c.post("/login", json={"login": "carol", "password": "password123"})
     assert r.status_code == 200
-    actions = [row["action"] for row in r.get_json()]
-    assert actions == ["delete", "add"]
+    assert c.get("/payments").status_code == 200
 
 
-def test_admin_log_requires_token(client):
-    assert client.get("/admin/log").status_code == 403
+def test_login_wrong_password_returns_401(app_module):
+    register(app_module, "alice")
+    c = app_module.app.test_client()
+    r = c.post("/login", json={"login": "alice", "password": "wrong-password"})
+    assert r.status_code == 401
+
+
+def test_payments_require_login(app_module):
+    guest = app_module.app.test_client()
+    assert guest.get("/payments").status_code == 401
+
+
+def test_foreign_payment_returns_404(app_module):
+    alice = register(app_module, "alice")
+    bobby = register(app_module, "bobby")
+    pid = alice.post("/payments", json=new_payment()).get_json()["id"]
+    assert bobby.delete(f"/payments/{pid}").status_code == 404
+    assert bobby.get("/payments").get_json() == []
