@@ -47,6 +47,15 @@ def init():
     """Створює таблиці, якщо їх ще немає."""
     with connect() as conn:
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                login TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                is_admin INTEGER NOT NULL DEFAULT 0,
+                created TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS categories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL UNIQUE
@@ -59,7 +68,8 @@ def init():
                 category_id INTEGER NOT NULL REFERENCES categories(id),
                 amount REAL NOT NULL CHECK (amount >= 0),
                 due_date TEXT NOT NULL,
-                status TEXT NOT NULL
+                status TEXT NOT NULL,
+                user_id INTEGER NOT NULL REFERENCES users(id)
             )
         """)
         conn.execute("""
@@ -68,22 +78,24 @@ def init():
                 ts TEXT NOT NULL,
                 action TEXT NOT NULL,
                 item_id INTEGER,
-                details TEXT
+                details TEXT,
+                user_id INTEGER REFERENCES users(id)
             )
         """)
 
-def load(category=None):
-    """Повертає список об'єктів Payment, за бажанням лише однієї категорії."""
+def load(user_id, category=None):
+    """Повертає платежі користувача, за бажанням лише однієї категорії."""
     query = """
         SELECT p.id, p.name, c.name AS category, p.amount, p.due_date, p.status
         FROM payments AS p
         JOIN categories AS c ON c.id = p.category_id
+        WHERE p.user_id = ?
     """
-    params = ()
+    params = (user_id,)
 
     if category is not None:
-        query += " WHERE c.name = ?"
-        params = (category,)
+        query += " AND c.name = ?"
+        params = (user_id, category)
 
     query += " ORDER BY p.due_date"
 
@@ -92,18 +104,19 @@ def load(category=None):
 
     return [Payment.from_row(row) for row in rows]
 
-def totals_by_category(month=None):
-    """Звіт через JOIN: сума платежів за кожною категорією."""
+def totals_by_category(user_id, month=None):
+    """Звіт через JOIN: сума платежів користувача за кожною категорією."""
     query = """
         SELECT c.name AS category, SUM(p.amount) AS total
         FROM payments AS p
         JOIN categories AS c ON c.id = p.category_id
+        WHERE p.user_id = ?
     """
-    params = ()
+    params = (user_id,)
 
     if month is not None:
-        query += " WHERE p.due_date LIKE ?"
-        params = (month + "-%",)
+        query += " AND p.due_date LIKE ?"
+        params = (user_id, month + "-%")
 
     query += " GROUP BY c.id ORDER BY total DESC"
 
@@ -128,15 +141,15 @@ def get_or_create_category(conn, name):
     )
     return cursor.lastrowid
 
-def add(payment):
-    """Додає платіж (об'єкт Payment) і повертає його внутрішній ID."""
+def add(payment, user_id):
+    """Додає платіж користувача й повертає його внутрішній ID."""
     with connect() as conn:
         category_id = get_or_create_category(conn, payment.category)
 
         cursor = conn.execute(
             """
-            INSERT INTO payments (name, category_id, amount, due_date, status)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO payments (name, category_id, amount, due_date, status, user_id)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
                 payment.name,
@@ -144,62 +157,99 @@ def add(payment):
                 payment.amount,
                 payment.due_date,
                 payment.status,
+                user_id,
             )
         )
         payment_id = cursor.lastrowid
 
         conn.execute(
-            "INSERT INTO audit_log (ts, action, item_id, details) VALUES (?, ?, ?, ?)",
-            (datetime.now().isoformat(), "add", payment_id, payment.name)
+            """
+            INSERT INTO audit_log (ts, action, item_id, details, user_id)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                datetime.now().isoformat(),
+                "add",
+                payment_id,
+                payment.name,
+                user_id,
+            )
         )
 
         return payment_id
 
-def update_payment(payment_id, field, value):
-    queries = {
-        "name": "UPDATE payments SET name = ? WHERE id = ?",
-                "category": "UPDATE payments SET category_id = ? WHERE id = ?",
-        "amount": "UPDATE payments SET amount = ? WHERE id = ?",
-        "due_date": "UPDATE payments SET due_date = ? WHERE id = ?",
-        "status": "UPDATE payments SET status = ? WHERE id = ?"
-    }
+def update_payment(payment_id, updates, user_id):
+    """Оновлює поля платежу користувача в межах однієї транзакції."""
+    allowed_fields = ("name", "category", "amount", "due_date", "status")
 
-    if field not in queries:
+    if not updates or any(field not in allowed_fields for field in updates):
         return False
 
     with connect() as conn:
-        if field == "category":
-            value = get_or_create_category(conn, value)
-        cursor = conn.execute(
-            queries[field],
-            (value, payment_id)
+        row = conn.execute(
+            "SELECT id FROM payments WHERE id = ? AND user_id = ?",
+            (payment_id, user_id)
+        ).fetchone()
+
+        if row is None:
+            return False
+
+        for field, value in updates.items():
+            if field == "category":
+                value = get_or_create_category(conn, value)
+                conn.execute(
+                    "UPDATE payments SET category_id = ? WHERE id = ? AND user_id = ?",
+                    (value, payment_id, user_id)
+                )
+            else:
+                conn.execute(
+                    f"UPDATE payments SET {field} = ? WHERE id = ? AND user_id = ?",
+                    (value, payment_id, user_id)
+                )
+
+        conn.execute(
+            """
+            INSERT INTO audit_log (ts, action, item_id, details, user_id)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                datetime.now().isoformat(),
+                "update",
+                payment_id,
+                ", ".join(updates.keys()),
+                user_id
+            )
         )
-        return cursor.rowcount > 0
+
+        return True
 
 
-def delete_payment(payment_id):
-    """Видаляє платіж за ID. Повертає True, якщо платіж існував."""
+def delete_payment(payment_id, user_id):
+    """Видаляє платіж користувача за ID. Повертає True, якщо платіж існував."""
     with connect() as conn:
         cursor = conn.execute(
-            "DELETE FROM payments WHERE id = ?",
-            (payment_id,)
+            "DELETE FROM payments WHERE id = ? AND user_id = ?",
+            (payment_id, user_id)
         )
         deleted = cursor.rowcount > 0
 
         if deleted:
             conn.execute(
-                "INSERT INTO audit_log (ts, action, item_id) VALUES (?, ?, ?)",
-                (datetime.now().isoformat(), "delete", payment_id)
+                """
+                INSERT INTO audit_log (ts, action, item_id, user_id)
+                VALUES (?, ?, ?, ?)
+                """,
+                (datetime.now().isoformat(), "delete", payment_id, user_id)
             )
 
         return deleted
 
 def load_log(limit=50):
-    """Повертає останні записи журналу дій, найновіші першими."""
+    """Повертає останні записи журналу дій усіх користувачів, найновіші першими."""
     with connect() as conn:
         rows = conn.execute(
             """
-            SELECT id, ts, action, item_id, details
+            SELECT id, ts, action, item_id, details, user_id
             FROM audit_log
             ORDER BY id DESC
             LIMIT ?
@@ -208,3 +258,35 @@ def load_log(limit=50):
         ).fetchall()
 
     return [dict(row) for row in rows]
+
+def add_user(login, password_hash):
+    """Створює користувача й повертає його id."""
+    with connect() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO users (login, password_hash, created)
+            VALUES (?, ?, ?)
+            """,
+            (login, password_hash, datetime.now().isoformat())
+        )
+        return cursor.lastrowid
+
+
+def get_user_by_login(login):
+    """Знаходить користувача за логіном."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id, login, password_hash, is_admin, created FROM users WHERE login = ?",
+            (login,)
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_user(user_id):
+    """Знаходить користувача за id."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id, login, password_hash, is_admin, created FROM users WHERE id = ?",
+            (user_id,)
+        ).fetchone()
+    return dict(row) if row is not None else None
