@@ -12,10 +12,10 @@ load_dotenv()
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ["SECRET_KEY"]
-app.config["SESSION_COOKIE_SECURE"] = True
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "1") == "1"
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["SESSION_COOKIE_DOMAIN"] = ".paylist.pp.ua"
+app.config["SESSION_COOKIE_DOMAIN"] = os.environ.get("COOKIE_DOMAIN", ".paylist.pp.ua") or None
 
 CORS(
     app,

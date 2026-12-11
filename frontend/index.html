@@ -77,6 +77,7 @@ body.ready .app{opacity:1;transform:none}
 .btn.danger{background:#f3c9c3}
 .btn.small{padding:7px 14px;font-size:13.5px}
 .btn-add{justify-self:end}
+.top-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px;justify-self:end}
 
 .strip{overflow:hidden;border-block:1px dashed var(--olive);margin:6px 0 14px;white-space:nowrap}
 .strip-in{display:inline-block;padding:2px 0;font-family:var(--hand);font-size:21px;color:var(--olive);animation:marquee 38s linear infinite}
@@ -283,7 +284,8 @@ dialog[open]{animation:pop .25s cubic-bezier(.2,.9,.3,1.2)}
   .top{grid-template-columns:1fr auto}
   .hearts{display:none}
   .btn-add{display:none}
-  .fab{display:inline-flex;position:fixed;right:16px;bottom:18px;z-index:30;padding:14px 20px;box-shadow:0 5px 0 var(--ink)}
+  .top-actions{grid-column:1 / -1}
+  .fab{display:inline-flex;position:fixed;right:16px;bottom:70px;z-index:30;padding:14px 20px;box-shadow:0 5px 0 var(--ink)}
   .monthsw{width:100%;justify-content:space-between}
   .monthsw .mlabel{min-width:0;flex:1}
   .report-grid{grid-template-columns:1fr}
@@ -341,7 +343,10 @@ dialog[open]{animation:pop .25s cubic-bezier(.2,.9,.3,1.2)}
   <header class="top">
     <div class="brand serif">Your Paylist</div>
     <div class="hearts" aria-hidden="true"><i></i><i></i><i></i></div>
-    <button class="btn btn-add" type="button" data-action="add"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Додати платіж</button>
+    <div class="top-actions">
+      <button class="btn ghost" type="button" id="logoutBtn" hidden>Вийти</button>
+      <button class="btn btn-add" type="button" data-action="add"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Додати платіж</button>
+    </div>
   </header>
 
   <div class="strip" aria-hidden="true"><div class="strip-in" id="strip"></div></div>
@@ -472,6 +477,22 @@ dialog[open]{animation:pop .25s cubic-bezier(.2,.9,.3,1.2)}
   </div>
 </dialog>
 
+<!-- Вхід і реєстрація -->
+<dialog id="authDlg" aria-labelledby="authTitle">
+  <form class="dlg" id="authForm" novalidate>
+    <h2 class="serif" id="authTitle">Вхід</h2>
+    <div class="form-grid">
+      <div id="authError" class="form-error" role="alert" hidden></div>
+      <div><label for="aLogin">Логін</label><input id="aLogin" name="login" type="text" autocomplete="username" required></div>
+      <div><label for="aPassword">Пароль</label><input id="aPassword" name="password" type="password" autocomplete="current-password" required></div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn ghost" id="registerBtn">Зареєструватися</button>
+      <button type="submit" class="btn green" id="loginBtn">Увійти</button>
+    </div>
+  </form>
+</dialog>
+
 <div id="toasts" role="status" aria-live="polite"></div>
 
 <script>
@@ -480,7 +501,7 @@ dialog[open]{animation:pop .25s cubic-bezier(.2,.9,.3,1.2)}
 /* =========================================================
    Налаштування
    ========================================================= */
-const API_BASE = 'https://api.paylist.pp.ua';
+const API_BASE = location.hostname === 'localhost' ? 'http://localhost:5001' : 'https://api.paylist.pp.ua';
 const MONTHS = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 const MONTHS_GEN = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня'];
 const DOW = ['Пн','Вт','Ср','Чт','Пт','Сб','Нд'];
@@ -603,6 +624,7 @@ async function api(path, { method = 'GET', body } = {}) {
   try {
     res = await fetch(API_BASE + path, {
       method,
+      credentials: 'include',
       headers: body !== undefined ? { 'Content-Type': 'application/json', 'Accept': 'application/json' } : { 'Accept': 'application/json' },
       body: body !== undefined ? JSON.stringify(body) : undefined
     });
@@ -614,12 +636,14 @@ async function api(path, { method = 'GET', body } = {}) {
     const text = await res.text();
     if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
   } catch (e) { data = null; }
+  if (res.status === 401 && path !== '/login' && path !== '/register') showAuth();
   if (!res.ok) throw new ApiError('http', res.status);
   return data;
 }
 function friendlyError(e, what) {
   if (e instanceof ApiError) {
     if (e.kind === 'network') return 'Не вдалося зв’язатися із сервером. Перевір інтернет і спробуй ще раз.';
+    if (e.status === 401) return 'Увійди, щоб працювати з платежами.';
     if (e.status === 404) return 'Такого платежу не знайдено — можливо, його вже видалили. Онови сторінку.';
     if (e.status === 400 || e.status === 422) return 'Сервер не прийняв ці дані. Перевір поля форми й спробуй ще раз.';
     if (e.status >= 500) return 'На сервері щось пішло не так. Спробуй трохи пізніше.';
@@ -671,6 +695,7 @@ async function loadPayments({ silent = false } = {}) {
     if (!list) throw new ApiError('http', 0);
     state.payments = list.map(normalizePayment).filter(Boolean);
     state.load = 'ok';
+    $('#logoutBtn').hidden = false;
   } catch (e) {
     state.load = 'error';
     state.loadError = friendlyError(e, 'завантажити платежі');
@@ -775,7 +800,7 @@ function renderCards() {
     $('#progressFill').classList.toggle('zero', pct === 0);
     $('#progressBar').setAttribute('aria-valuenow', String(pct));
     $('#progressText').textContent = `Оплачено ${paidCount} з ${list.length} платежів (${pct}%)`;
-    $('#mood').textContent = pct === 100 ? 'усе сплачено — ти молодець ✿' : pct >= 50 ? 'вже більше половини позаду' : 'крок за кроком — і все під контролем';
+    $('#mood').textContent = pct === 100 ? 'усе сплачено — ти молодець ✿' : pct >= 50 ? 'вже більше половини позаду' : ' ';
   } else {
     $('#mood').textContent = 'новий місяць — чисте полотно ✿';
   }
@@ -928,11 +953,8 @@ function renderReport() {
   let r = normalizeReport(state.reportRaw);
   let fromServer = !!r;
   if (!r) {
-    if (state.load !== 'ok') { box.append(el('p', { class: 'note-line', text: 'Звіт з’явиться після завантаження платежів.' })); return; }
+    if (state.load !== 'ok') return;
     r = computedReport();
-    box.append(el('p', { class: 'note-line', text: 'Дані звіту від сервера поки що не вдалося розпізнати, тому показую підрахунок за платежами обраного місяця.' }));
-  } else {
-    box.append(el('p', { class: 'note-line', text: 'Звіт від сервера — за весь доступний період.' }));
   }
   const total = r.total ?? ((r.paid ?? 0) + (r.unpaid ?? 0));
   const hasAny = (r.total ?? 0) > 0 || (r.paid ?? 0) > 0 || (r.unpaid ?? 0) > 0 || (r.cats && r.cats.length);
@@ -1105,6 +1127,67 @@ function toast(text, kind) {
 }
 
 /* =========================================================
+   Вхід і реєстрація
+   ========================================================= */
+const authDlg = $('#authDlg');
+const authState = { busy: false };
+
+function setAuthError(msg) { const b = $('#authError'); b.hidden = !msg; b.textContent = msg || ''; }
+
+function authErrorText(e) {
+  if (e instanceof ApiError) {
+    if (e.kind === 'network') return 'Не вдалося зв’язатися із сервером. Спробуй ще раз.';
+    if (e.status === 401) return 'Неправильний логін або пароль.';
+    if (e.status === 409) return 'Такий логін уже зайнятий.';
+    if (e.status === 400) return 'Логін від 3 символів, пароль від 8.';
+    if (e.status >= 500) return 'На сервері щось пішло не так. Спробуй трохи пізніше.';
+  }
+  return 'Не вдалося увійти. Спробуй ще раз.';
+}
+
+function showAuth() {
+  if (authDlg.open) return;
+  if (!document.body.classList.contains('ready')) { setTimeout(showAuth, 300); return; }   // чекаємо кінця інтро
+  $('#logoutBtn').hidden = true;
+  setAuthError('');
+  authDlg.showModal();
+  $('#aLogin').focus();
+}
+
+async function authenticate(path) {
+  if (authState.busy) return;
+  const login = $('#aLogin').value.trim(), password = $('#aPassword').value;
+  if (!login || !password) { setAuthError('Введи логін і пароль'); return; }
+  authState.busy = true; setAuthError('');
+  try {
+    await api(path, { method: 'POST', body: { login, password } });
+  } catch (err) {
+    setAuthError(authErrorText(err));
+    authState.busy = false;
+    return;
+  }
+  authState.busy = false;
+  $('#aPassword').value = '';
+  authDlg.close();
+  await Promise.allSettled([loadPayments(), loadReport()]);
+}
+
+async function logout() {
+  try { await api('/logout', { method: 'POST' }); } catch (e) { /* вихід однаково очистить екран */ }
+  state.payments = []; state.reportRaw = null;
+  state.load = 'ok'; state.reportLoad = 'ok';
+  renderAll();
+  showAuth();
+}
+
+function bindAuthEvents() {
+  $('#authForm').addEventListener('submit', e => { e.preventDefault(); authenticate('/login'); });
+  $('#registerBtn').addEventListener('click', () => authenticate('/register'));
+  $('#logoutBtn').addEventListener('click', logout);
+  authDlg.addEventListener('cancel', e => e.preventDefault());   // Esc не закриває форму входу
+}
+
+/* =========================================================
    Події
    ========================================================= */
 function bindEvents() {
@@ -1188,6 +1271,7 @@ function init() {
   const line = MOTTOS.map(m => el('span', { text: `✿ ${m}` }));
   strip.append(...line, ...MOTTOS.map(m => el('span', { text: `✿ ${m}` })));
   bindEvents();
+  bindAuthEvents();
   renderAll();
   try { runIntro(); } catch (e) { document.body.classList.add('ready'); const i = $('#intro'); if (i) i.remove(); }
   loadPayments(); loadReport();   // запити йдуть паралельно з анімацією
