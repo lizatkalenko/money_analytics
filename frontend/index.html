@@ -355,7 +355,7 @@ dialog[open]{animation:pop .25s cubic-bezier(.2,.9,.3,1.2)}
     <nav class="nav" aria-label="Розділи">
       <a href="#overview" data-nav="overview" class="active">Огляд</a>
       <a href="#payments" data-nav="payments">Мої платежі</a>
-      <a href="#report" data-nav="report">Звіт</a>
+      <a href="#report" data-nav="report">Категорії</a>
     </nav>
     <div class="monthsw" role="group" aria-label="Вибір місяця">
       <button class="mbtn" type="button" id="prevMonth" aria-label="Попередній місяць"><svg class="ico" aria-hidden="true"><use href="#i-left"/></svg></button>
@@ -423,7 +423,14 @@ dialog[open]{animation:pop .25s cubic-bezier(.2,.9,.3,1.2)}
     </section>
 
     <section id="report">
-      <div class="sec-head"><h2 class="serif">Звіт про витрати</h2></div>
+      <div class="sec-head">
+        <h2 class="serif">Витрати за категоріями</h2>
+        <div class="seg" role="tablist" aria-label="Період">
+          <button type="button" role="tab" id="tabRepMonth" aria-selected="true">Обраний місяць</button>
+          <button type="button" role="tab" id="tabRepAll" aria-selected="false">Весь час</button>
+        </div>
+      </div>
+      <p class="note-line" id="reportSub"></p>
       <div id="reportBody" aria-live="polite"></div>
     </section>
 
@@ -958,6 +965,11 @@ function renderCalendar(list) {
 
 function renderReport() {
   const box = $('#reportBody'); clear(box);
+    const cur = state.month;
+  const isMonth = state.reportScope === 'month';
+  $('#tabRepMonth').setAttribute('aria-selected', String(isMonth));
+  $('#tabRepAll').setAttribute('aria-selected', String(!isMonth));
+  $('#reportSub').textContent = isMonth ? `Платежі за ${MONTHS[cur.m].toLowerCase()} ${cur.y}` : 'Платежі за весь час';
   if (state.reportLoad === 'loading') { box.append(el('div', { class: 'skel' }, el('i'), el('i'))); return; }
   if (state.reportLoad === 'error') {
     box.append(stateBox({ kind: 'error', title: 'Не вдалося завантажити звіт', text: 'Звіт тимчасово недоступний. Спробуй ще раз трохи пізніше.', buttons: [el('button', { class: 'btn', type: 'button', text: 'Спробувати ще раз', onclick: () => loadReport() })] }));
@@ -975,8 +987,6 @@ function renderReport() {
     box.append(stateBox({ title: 'Даних для звіту поки немає', text: 'Щойно з’являться платежі, тут буде видно, куди йдуть гроші.' }));
     return;
   }
-  const mini = (label, v) => el('div', { class: 'mini' }, el('span', { text: label }), el('b', { text: v == null ? '—' : `${money(v)} грн` }));
-  box.append(el('div', { class: 'report-grid' }, mini('загальна сума витрат', r.total ?? total), mini('оплачено', r.paid), mini('не оплачено', r.unpaid)));
 
   if (!r.cats || !r.cats.length) {
     box.append(el('p', { class: 'note-line', text: fromServer ? 'Розподіл за категоріями сервер не повернув.' : 'Розподіл за категоріями поки недоступний.' }));
@@ -1214,6 +1224,13 @@ function bindAuthEvents() {
 /* =========================================================
    Події
    ========================================================= */
+
+function setReportScope(scope) {
+  if (state.reportScope === scope) return;
+  state.reportScope = scope;
+  loadReport();
+}
+
 function bindEvents() {
   document.addEventListener('click', e => {
     const add = e.target.closest('[data-action="add"]');
@@ -1236,6 +1253,8 @@ function bindEvents() {
   $('#fReset').addEventListener('click', resetFilters);
   $('#tabTable').addEventListener('click', () => { state.view = 'table'; renderList(); });
   $('#tabCal').addEventListener('click', () => { state.view = 'calendar'; renderList(); });
+  $('#tabRepMonth').addEventListener('click', () => setReportScope('month'));
+  $('#tabRepAll').addEventListener('click', () => setReportScope('all'));
 
   // активний пункт навігації
   if ('IntersectionObserver' in window) {
