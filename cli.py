@@ -1,3 +1,4 @@
+from models import Payment
 import sys
 import storage
 import logic
@@ -6,7 +7,9 @@ def main():
     if len(sys.argv) < 2:
         print("Потрібно вибрати функцію: add, list, find або report")
         return
-
+    
+    storage.init()
+    records = storage.load()
     command = sys.argv[1]
     records = storage.load()
 
@@ -28,13 +31,13 @@ def main():
             print("Помилка: сума не може бути від'ємною")
             return
 
-        payment = {
-            "name": sys.argv[2],
-            "category": sys.argv[3],
-            "amount": amount,
-            "due_date": sys.argv[5],
-            "status": sys.argv[6],
-        }
+        payment = Payment(
+            sys.argv[2],
+            sys.argv[3],
+            amount,
+            sys.argv[5],
+            sys.argv[6],
+        )
 
         logic.add_payment(records, payment)
         storage.add(payment)
@@ -47,11 +50,11 @@ def main():
 
         for number, payment in enumerate(records, start=1):
             print(
-                f"{number}. {payment['name']} | "
-                f"{payment['category']} | "
-                f"{payment['amount']:.2f} грн | "
-                f"{payment['due_date']} | "
-                f"{payment['status']}"
+                f"{number}. {payment.name} | "
+                f"{payment.category} | "
+                f"{payment.amount:.2f} грн | "
+                f"{payment.due_date} | "
+                f"{payment.status}"
             )
 
     elif command == "find":
@@ -72,11 +75,11 @@ def main():
 
         for payment in found:
             print(
-                f"{payment['name']} | "
-                f"{payment['category']} | "
-                f"{payment['amount']:.2f} грн | "
-                f"{payment['due_date']} | "
-                f"{payment['status']}"
+                f"{payment.name} | "
+                f"{payment.category} | "
+                f"{payment.amount:.2f} грн | "
+                f"{payment.due_date} | "
+                f"{payment.status}"
             )
 
     elif command == "report":
@@ -140,7 +143,7 @@ def main():
             print("Помилка: такого номера платежу немає")
             return
 
-        payment_id = records[number - 1]["id"]
+        payment_id = records[number - 1].id
 
         if storage.update_payment(payment_id, field, value):
             print("Платіж оновлено")

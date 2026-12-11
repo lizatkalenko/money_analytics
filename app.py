@@ -1,5 +1,6 @@
 from flask import Flask, request, jsonify, abort
 from flask_cors import CORS
+from models import Payment
 import storage
 import logic
 import os
@@ -21,8 +22,8 @@ storage.init()
 @app.get("/payments")
 def list_payments():
     category = request.args.get("category")
-    return jsonify(storage.load(category))
-
+    payments = storage.load(category)
+    return jsonify([p.to_dict() for p in payments])
 
 @app.post("/payments")
 def add_payment():
@@ -43,13 +44,13 @@ def add_payment():
     if amount < 0:
         return jsonify({"error": "сума не може бути від'ємною"}), 400
 
-    payment = {
-        "name": data["name"],
-        "category": data["category"],
-        "amount": amount,
-        "due_date": data["due_date"],
-        "status": data["status"]
-    }
+    payment = Payment(
+        data["name"],
+        data["category"],
+        amount,
+        data["due_date"],
+        data["status"]
+    )
 
     new_id = storage.add(payment)
     return jsonify({"id": new_id}), 201
@@ -101,10 +102,22 @@ def edit_payment(payment_id):
 
     return jsonify({"updated": payment_id})
 
+@app.get("/admin/log")
+def audit_log():
+    require_admin()
+
+    limit = request.args.get("limit", 50, type=int)
+    if limit < 1:
+        return jsonify({"error": "limit має бути додатним числом"}), 400
+
+    return jsonify(storage.load_log(limit))
+
 @app.get("/report")
 def report():
     records = storage.load()
     return jsonify(logic.make_report(records))
+    result["by_category"] = storage.totals_by_category()
+    return jsonify(result)
 
 
 if __name__ == "__main__":
