@@ -663,6 +663,7 @@ const state = {
   loadError: '',
   reportRaw: null,
   reportLoad: 'loading',
+  reportScope: 'month',      // month | all
   month: { y: now.getFullYear(), m: now.getMonth() },
   filters: { q: '', category: '', status: '' },
   view: 'table',
@@ -703,12 +704,23 @@ async function loadPayments({ silent = false } = {}) {
   }
   renderAll();
 }
+
+let reportSeq = 0;
+function reportPath() {
+  if (state.reportScope === 'all') return '/report';
+  const { y, m } = state.month;
+  return `/report?month=${y}-${String(m + 1).padStart(2, '0')}`;
+}
 async function loadReport({ silent = false } = {}) {
+  const seq = ++reportSeq;
   if (!silent) { state.reportLoad = 'loading'; renderReport(); }
   try {
-    state.reportRaw = await api('/report');
+    const data = await api(reportPath());
+    if (seq !== reportSeq) return;     // за цей час запросили новіший звіт, старий відкидаємо
+    state.reportRaw = data;
     state.reportLoad = 'ok';
   } catch (e) {
+    if (seq !== reportSeq) return;
     state.reportLoad = 'error';
   }
   renderReport();
@@ -994,6 +1006,7 @@ function shiftMonth(delta) {
   if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
   state.month = { y, m }; state.selectedDay = null;
   renderAll();
+  if (state.reportScope === 'month') loadReport();
 }
 
 /* =========================================================
@@ -1216,7 +1229,7 @@ function bindEvents() {
   $('#delConfirm').addEventListener('click', confirmDelete);
   $('#prevMonth').addEventListener('click', () => shiftMonth(-1));
   $('#nextMonth').addEventListener('click', () => shiftMonth(1));
-  $('#todayBtn').addEventListener('click', () => { state.month = { y: now.getFullYear(), m: now.getMonth() }; state.selectedDay = null; renderAll(); });
+  $('#todayBtn').addEventListener('click', () => { state.month = { y: now.getFullYear(), m: now.getMonth() }; state.selectedDay = null; renderAll(); if (state.reportScope === 'month') loadReport(); });
   $('#fQ').addEventListener('input', e => { state.filters.q = e.target.value; renderList(); });
   $('#fCat').addEventListener('change', e => { state.filters.category = e.target.value; renderList(); });
   $('#fStatus').addEventListener('change', e => { state.filters.status = e.target.value; renderList(); });

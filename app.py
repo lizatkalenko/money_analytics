@@ -1,6 +1,7 @@
 from flask import Flask, request, jsonify, abort, session
 from flask_cors import CORS
 from models import Payment
+import re
 import storage
 import logic
 import os
@@ -174,9 +175,14 @@ def audit_log():
 @app.get("/report")
 def report():
     user = current_user()
+    month = request.args.get("month")
+
+    if month is not None and not re.fullmatch(r"\d{4}-\d{2}", month):
+        return jsonify({"error": "month має бути у форматі РРРР-ММ"}), 400
+
     records = storage.load(user["id"])
-    result = logic.make_report(records)
-    result["by_category"] = storage.totals_by_category(user["id"])
+    result = logic.make_report(records, month)
+    result["by_category"] = storage.totals_by_category(user["id"], month)
     return jsonify(result)
 
 @app.get("/health")
