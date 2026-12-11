@@ -79,9 +79,71 @@ curl -i "http://127.0.0.1:5000/payments?category=їжа"
 ### Формат даних
 data.db — один запис: назва платежу; категорія; сума; дата платежу (РРРР-ММ-ДД); статус оплати.
 
-## Розгортання
-### Розгортання коду
+**Перевірити стан сервісу (Healthcheck):**
+```bash
+curl -i [http://127.0.0.1:5000/health](http://127.0.0.1:5000/health)
+```
 
+---
+## Розгортання
+### Docker + GitHub Actions
+
+Проєкт працює в Docker-контейнері (`Dockerfile` на базі `python:3.12-slim`) і запускається через `compose.yaml`.
+
+База даних SQLite лежить на сервері у папці `./data/data.db` і підключається в контейнер як том (`/data`), тому під час перезапуску чи оновлення контейнера дані зберігаються. Щоденний бекап через `cron` робить копію саме з `data/data.db`.
+
+Клонування і запуск:
+```bash
+git clone [https://github.com/lizatkalenko/money_analytics.git](https://github.com/lizatkalenko/money_analytics.git)
+cd money_analytics
+docker compose up -d --build
+```
+
+Перевірка контейнера та логів:
+```bash
+docker compose ps
+docker compose logs -f
+```
+
+### Автоматичний деплой (GitHub Actions)
+Після кожного `push` у гілку `main` спрацьовує сценарій `.github/workflows/ci.yml`:
+1. **`test`** — встановлює залежності з `requirements.txt` і запускає `pytest -v` (перевіряє роботу API та `/health`).
+2. **`deploy`** — запускається тільки якщо тести пройшли успішно (`needs: test`). Підключається до сервера по SSH, підтягує новий код (`git pull`) і перезбирає контейнер (`docker compose up -d --build`).
+
+### Налаштування Nginx
+``` bash 
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/myproject
+sudo ln -s /etc/nginx/sites-available/myproject /etc/nginx/sites-enabled/
+sudo rm /etc/nginx/sites-enabled/default
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+### Отримання HTTPS-сертифіката
+``` bash 
+sudo snap install --classic certbot
+sudo ln -s /snap/bin/certbot /usr/local/bin/certbot
+sudo certbot --nginx -d api.paylist.pp.ua
+sudo certbot renew --dry-run
+```
+
+### Моніторинг і перевірка API
+* Для перевірки стану сервісу є ендпоінт `GET /health` (повертає `{"status": "ok"}`, кешування в Cloudflare для нього вимкнено).
+* Сервіс **UptimeRobot** перевіряє `https://api.paylist.pp.ua/health` кожні 5 хвилин і надсилає сповіщення, якщо сайт стає недоступним.
+
+Перевірка роботи API:
+```bash
+curl -i [https://api.paylist.pp.ua/payments](https://api.paylist.pp.ua/payments)
+```
+Сайт відкривається за посиланням: https://paylist.pp.ua.
+
+---
+### Розгортання через venv та systemd (Не актуально)
+
+<details>
+<summary>Переглянути</summary>
+
+#### Підготовка середовища
 cd ~
 ``` bash
 git clone https://github.com/lizatkalenko/money_analytics.git
@@ -103,29 +165,10 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now myproject
 sudo systemctl status myproject
 ```
+</details>
 
-### Налаштування Nginx
-``` bash 
-sudo cp deploy/nginx.conf /etc/nginx/sites-available/myproject
-sudo ln -s /etc/nginx/sites-available/myproject /etc/nginx/sites-enabled/
-sudo rm /etc/nginx/sites-enabled/default
-sudo nginx -t
-sudo systemctl reload nginx
-```
 
-### Отримання HTTPS-сертифіката
-``` bash 
-sudo snap install --classic certbot
-sudo ln -s /snap/bin/certbot /usr/local/bin/certbot
-sudo certbot --nginx -d api.paylist.pp.ua
-sudo certbot renew --dry-run
-```
-
-### Перевірка роботи API
-```curl -i https://api.paylist.pp.ua/payments```
-
-сайт відкривається за посиланням: https://api.paylist.pp.ua/payments.
-
+---
 ## Безпека Paylist
 
 | Загроза | Перевірка | Результат | Захист |
@@ -137,6 +180,6 @@ sudo certbot renew --dry-run
 | **Флуд** | Виконано 100 POST-запитів до `/payments`. | Отримано відповіді `201 Created` і `429 Too Many Requests`. Після тесту видалено 39 тестових платежів. | У Cloudflare налаштовано обмеження — 20 запитів за 10 секунд. |
 | **Видалення даних сторонніми** | Перевірено адміністративні маршрути без токена та з токеном через Tailscale. | Публічний запит без авторизації отримав `403 Forbidden`. Запит із дійсним токеном через Tailscale успішно видалив платіж. | Nginx обмежує доступ до `/admin/` через `allow 100.64.0.0/10` і `deny all`; Flask додатково перевіряє токен у заголовку `X-Admin-Token`. |
 | **Секрети в Git** | Перевірено історію Git на згадки токенів, права доступу до `.env` і налаштування `.gitignore`. | Збігів за словом `token` не знайдено. Файл `.env` має права `600` і виключений із Git. | `.gitignore` виключає `.env` і файли `*.db`. |
-| **Втрата даних** | Робочу базу даних відновлено з резервної копії `data-before-rate-test.db`. | `PRAGMA integrity_check` повернув `ok`; після відновлення в таблиці `payments` було 4 записи. | Налаштовано щоденне резервне копіювання SQLite через `cron` із використанням `.backup`. |
+| **Втрата даних** | Робочу базу даних відновлено з резервної копії `data-before-rate-test.db`. | `PRAGMA integrity_check` повернув `ok`; після відновлення в таблиці `payments` були початкові записи. | Налаштовано щоденне резервне копіювання SQLite через `cron` із використанням `.backup`. |
 | **Відкриті порти** | Виконано сканування сервера за допомогою `nmap`. | Відкритий порт `22/tcp` (SSH); ще 999 стандартних TCP-портів мають стан `filtered`. | UFW обмежує вхідні з’єднання; вебпорти доступні лише для IP-діапазонів Cloudflare. |
 | **Застарілі пакети** | Перевірено список доступних оновлень пакетів і виконано `sudo apt upgrade`. | Виявлено 4 пакети з доступними оновленнями і виконано оновлення. |  `unattended-upgrades` має статуси `enabled` і `active (running)`. |
