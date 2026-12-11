@@ -67,7 +67,7 @@ def make_report(records, month=None):
 
         total += amount
         # розділяємо платежі за статусом
-        if payment.status == "сплачено":
+        if payment.status == "оплачено":
             paid += amount
         else:
             unpaid += amount

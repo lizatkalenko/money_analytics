@@ -116,8 +116,6 @@ def audit_log():
 def report():
     records = storage.load()
     return jsonify(logic.make_report(records))
-    result["by_category"] = storage.totals_by_category()
-    return jsonify(result)
 
 
 if __name__ == "__main__":

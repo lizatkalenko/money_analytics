@@ -87,8 +87,8 @@ def main():
         report = logic.make_report(records, month)
 
         print(f"Загальна сума: {report['total']:.2f} грн")
-        print(f"Сплачено: {report['paid']:.2f} грн")
-        print(f"Не сплачено: {report['unpaid']:.2f} грн")
+        print(f"Оплачено: {report['paid']:.2f} грн")
+        print(f"Не оплачено: {report['unpaid']:.2f} грн")
         print("Суми за категоріями:")
 
         if not report["by_category"]:

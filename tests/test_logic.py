@@ -13,15 +13,15 @@ from logic import (
 def make_payments():
     """Свіжий набір платежів для кожного тесту."""
     return [
-        Payment("Netflix", "підписки", 300.0, "2026-12-10", "сплачено"),
+        Payment("Netflix", "підписки", 300.0, "2026-12-10", "оплачено"),
         Payment("Англійська", "навчання", 4500.0, "2026-12-15", "заплановано"),
-        Payment("Психолог", "здоровʼя", 7500.0, "2027-01-05", "скасовано"),
+        Payment("Психолог", "здоровʼя", 7500.0, "2027-01-05", "відкладено гроші"),
     ]
 
 
 def test_payment_rejects_text_amount():
     with pytest.raises(ValueError):
-        Payment("Netflix", "підписки", "abc", "2026-12-10", "сплачено")
+        Payment("Netflix", "підписки", "abc", "2026-12-10", "оплачено")
 
 
 def test_add_payment_adds_to_list():
@@ -34,7 +34,7 @@ def test_add_payment_adds_to_list():
 
 def test_add_payment_rejects_negative_amount():
     records = []
-    payment = Payment("Netflix", "підписки", -100, "2026-12-10", "сплачено")
+    payment = Payment("Netflix", "підписки", -100, "2026-12-10", "оплачено")
     add_payment(records, payment)
     assert records == []
 

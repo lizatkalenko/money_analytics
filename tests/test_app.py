@@ -69,7 +69,7 @@ def test_filter_by_category(client):
 
 
 def test_report_totals(client):
-    client.post("/payments", json=new_payment(amount=100, status="сплачено"))
+    client.post("/payments", json=new_payment(amount=100, status="оплачено"))
     client.post("/payments", json=new_payment(amount=50))
     report = client.get("/report").get_json()
     assert report["total"] == 150

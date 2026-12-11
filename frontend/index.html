@@ -488,13 +488,26 @@ const SUGGESTED_CATEGORIES = ['Житло','Комунальні послуги'
 const MOTTOS = ['one payment at a time','good things are coming','you’ve got this','you go girl','yes girl, you can','discipline is freedom'];
 const BAR_COLORS = ['#F4C8D7','#A2AD59','#F8EDB9','#C9D18E','#E8A9C0','#D9CF8A'];
 
-/* Статуси. `send` — що надсилаємо на сервер, якщо ще не бачили інше значення в даних сервера. */
 const STATUSES = [
-  { key:'paid',   label:'Оплачено',         send:'Оплачено',         aliases:['paid','оплачено','done','completed'] },
-  { key:'unpaid', label:'Не оплачено',      send:'Не оплачено',      aliases:['unpaid','не оплачено','not_paid','notpaid','pending','new'] },
-  { key:'saved',  label:'Відкладено гроші', send:'Відкладено гроші', aliases:['saved','postponed','reserved','відкладено гроші','відкладено','money_saved','set_aside','deferred'] }
+  {
+    key: 'paid',
+    label: 'Оплачено',
+    send: 'оплачено',
+    aliases: ['paid', 'оплачено', 'сплачено', 'done', 'completed']
+  },
+  {
+    key: 'unpaid',
+    label: 'Заплановано',
+    send: 'заплановано',
+    aliases: ['unpaid', 'заплановано', 'не оплачено', 'not_paid', 'notpaid', 'pending', 'new']
+  },
+  {
+    key: 'saved',
+    label: 'Відкладено гроші',
+    send: 'відкладено гроші',
+    aliases: ['saved', 'postponed', 'reserved', 'відкладено гроші', 'відкладено', 'money_saved', 'set_aside', 'deferred']
+  }
 ];
-const observedSend = {};   // key -> сире значення статусу, яке реально повертав сервер
 
 /* =========================================================
    Допоміжні функції
@@ -540,7 +553,7 @@ function statusKey(raw) {
 }
 const statusDef = key => STATUSES.find(s => s.key === key);
 function statusLabel(p) { const d = statusDef(p.status); return d ? d.label : (String(p.statusRaw ?? '').trim() || 'Невідомо'); }
-function statusToSend(key) { return observedSend[key] ?? statusDef(key).send; }
+function statusToSend(key) { return statusDef(key).send; }
 
 function parseDate(v) {
   if (typeof v !== 'string' && !(v instanceof Date)) return null;
@@ -568,7 +581,6 @@ function normalizePayment(raw) {
     status: statusKey(raw.status)
   };
   if (!Number.isFinite(p.amount)) p.amount = 0;
-  if (p.status !== 'other' && raw.status != null) observedSend[p.status] = raw.status;
   return p;
 }
 
@@ -1040,12 +1052,12 @@ async function refreshAfterChange() {
 /* зміна статусу */
 async function toggleStatus(p) {
   if (p.id == null || state.busy.has(p.id)) return;
-  const next = p.status === 'paid' ? 'unpaid' : 'paid';
+  const next = p.status === 'unpaid' ? 'saved' : p.status === 'saved' ? 'paid' : 'unpaid';
   const body = { name: p.name, category: p.category, amount: p.amount, due_date: p.dueRaw, status: statusToSend(next) };
   state.busy.add(p.id); renderList();
   try {
     await api(`/payments/${encodeURIComponent(p.id)}`, { method: 'PUT', body });
-    toast(next === 'paid' ? 'Позначено як оплачене ✿' : 'Позначено як неоплачене', 'ok');
+    toast(`Статус змінено: ${statusDef(next).label.toLowerCase()}`, 'ok');
   } catch (err) {
     toast(friendlyError(err, 'змінити статус'), 'bad');
     state.busy.delete(p.id); renderList();
