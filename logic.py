@@ -1,5 +1,5 @@
 def add_payment(records, payment): 
-    if payment["amount"] < 0: # перевіряємо чи платіж не відʼємний
+    if payment.amount < 0: # перевіряємо чи платіж не відʼємний
         return records
 
     records.append(payment) # додаємо платіж
@@ -12,10 +12,10 @@ def find_payments(records, category=None, status=None):
     found = []
 
     for payment in records:
-        if category is not None and payment["category"] != category: # пропускаємо платіж, якщо не збігається категорія
+        if category is not None and payment.category != category: # пропускаємо платіж, якщо не збігається категорія
             continue
 
-        if status is not None and payment["status"] != status: # пропускаємо платіж, якщо не збігається статус
+        if status is not None and payment.status != status: # пропускаємо платіж, якщо не збігається статус
             continue
 
         found.append(payment) # додаємо платіж
@@ -23,10 +23,25 @@ def find_payments(records, category=None, status=None):
     return found
 
 def update_payment(records, number, updates):
-    if number < 1 or number > len(records): # перевіряємо, чи існує платіж із таким номером
+    if number < 1 or number > len(records):
         return records
 
-    records[number - 1].update(updates)  # оновлюємо вказані поля платежу
+    payment = records[number - 1]
+    allowed_fields = ("name", "category", "amount", "due_date", "status")
+
+    for field, value in updates.items():
+        if field in allowed_fields:
+            if field == "amount":
+                try:
+                    value = float(value)
+                except (ValueError, TypeError):
+                    continue
+
+                if value < 0:
+                    continue
+
+            setattr(payment, field, value)
+
     return records
 
 def delete_payment(records, number):
@@ -44,15 +59,15 @@ def make_report(records, month=None):
     by_category = {} # за категоріями
 
     for payment in records:
-        if month is not None and not payment["due_date"].startswith(month): # якщо вказаний місяць, пропускаємо платежі з інших місяців
+        if month is not None and not payment.due_date.startswith(month): # якщо вказаний місяць, пропускаємо платежі з інших місяців
             continue
         # зберігаємо суму та категорію поточного платежу в змінні
-        amount = payment["amount"]
-        category = payment["category"]
+        amount = payment.amount
+        category = payment.category
 
         total += amount
         # розділяємо платежі за статусом
-        if payment["status"] == "сплачено":
+        if payment.status == "сплачено":
             paid += amount
         else:
             unpaid += amount
@@ -61,7 +76,7 @@ def make_report(records, month=None):
             by_category[category] = 0
 
         by_category[category] += amount
-      # повертаємо звіт у вигляді словника 
+    # повертаємо звіт у вигляді словника 
     return {
         "total": total,
         "paid": paid,
