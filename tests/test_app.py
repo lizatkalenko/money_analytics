@@ -123,5 +123,5 @@ def test_foreign_payment_returns_404(app_module):
 def test_health_returns_ok(app_module):
     guest = app_module.app.test_client()
     r = guest.get("/health")
-    assert r.status_code == 500
+    assert r.status_code == 200
     assert r.get_json() == {"status": "ok"}
