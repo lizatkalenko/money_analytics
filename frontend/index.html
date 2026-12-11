@@ -486,9 +486,10 @@ dialog[open]{animation:pop .25s cubic-bezier(.2,.9,.3,1.2)}
       <div><label for="aLogin">Логін</label><input id="aLogin" name="login" type="text" autocomplete="username" required></div>
       <div><label for="aPassword">Пароль</label><input id="aPassword" name="password" type="password" autocomplete="current-password" required></div>
     </div>
+        <p class="confirm-text" id="authHint" style="margin-top:12px" hidden>Логін — від 3 символів, пароль — від 8.</p>
     <div class="row">
-      <button type="button" class="btn ghost" id="registerBtn">Зареєструватися</button>
-      <button type="submit" class="btn green" id="loginBtn">Увійти</button>
+      <button type="button" class="btn ghost" id="authSwitch">Створити акаунт</button>
+      <button type="submit" class="btn green" id="authSubmit">Увійти</button>
     </div>
   </form>
 </dialog>
@@ -800,9 +801,9 @@ function renderCards() {
     $('#progressFill').classList.toggle('zero', pct === 0);
     $('#progressBar').setAttribute('aria-valuenow', String(pct));
     $('#progressText').textContent = `Оплачено ${paidCount} з ${list.length} платежів (${pct}%)`;
-    $('#mood').textContent = pct === 100 ? 'усе сплачено — ти молодець ✿' : pct >= 50 ? 'вже більше половини позаду' : ' ';
+    $('#mood').textContent = pct === 100 ? 'усе оплачено — ти молодець ✿' : pct >= 50 ? 'вже більше половини позаду!' : 'йой, ще багацько треба витратити! але все вийде:)';
   } else {
-    $('#mood').textContent = 'новий місяць — чисте полотно ✿';
+    $('#mood').textContent = '';
   }
 }
 
@@ -1130,9 +1131,19 @@ function toast(text, kind) {
    Вхід і реєстрація
    ========================================================= */
 const authDlg = $('#authDlg');
-const authState = { busy: false };
+const authState = { busy: false, mode: 'login' };
 
 function setAuthError(msg) { const b = $('#authError'); b.hidden = !msg; b.textContent = msg || ''; }
+function setAuthMode(mode) {
+  authState.mode = mode;
+  const reg = mode === 'register';
+  $('#authTitle').textContent = reg ? 'Реєстрація' : 'Вхід';
+  $('#authSubmit').textContent = reg ? 'Зареєструватися' : 'Увійти';
+  $('#authSwitch').textContent = reg ? 'У мене вже є акаунт' : 'Створити акаунт';
+  $('#authHint').hidden = !reg;
+  $('#aPassword').autocomplete = reg ? 'new-password' : 'current-password';
+  setAuthError('');
+}
 
 function authErrorText(e) {
   if (e instanceof ApiError) {
@@ -1149,7 +1160,7 @@ function showAuth() {
   if (authDlg.open) return;
   if (!document.body.classList.contains('ready')) { setTimeout(showAuth, 300); return; }   // чекаємо кінця інтро
   $('#logoutBtn').hidden = true;
-  setAuthError('');
+  setAuthMode('login');
   authDlg.showModal();
   $('#aLogin').focus();
 }
@@ -1181,8 +1192,8 @@ async function logout() {
 }
 
 function bindAuthEvents() {
-  $('#authForm').addEventListener('submit', e => { e.preventDefault(); authenticate('/login'); });
-  $('#registerBtn').addEventListener('click', () => authenticate('/register'));
+  $('#authForm').addEventListener('submit', e => { e.preventDefault(); authenticate(authState.mode === 'register' ? '/register' : '/login'); });
+  $('#authSwitch').addEventListener('click', () => setAuthMode(authState.mode === 'register' ? 'login' : 'register'));
   $('#logoutBtn').addEventListener('click', logout);
   authDlg.addEventListener('cancel', e => e.preventDefault());   // Esc не закриває форму входу
 }
