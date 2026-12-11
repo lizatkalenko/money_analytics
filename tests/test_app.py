@@ -119,3 +119,9 @@ def test_foreign_payment_returns_404(app_module):
     pid = alice.post("/payments", json=new_payment()).get_json()["id"]
     assert bobby.delete(f"/payments/{pid}").status_code == 404
     assert bobby.get("/payments").get_json() == []
+
+def test_health_returns_ok(app_module):
+    guest = app_module.app.test_client()
+    r = guest.get("/health")
+    assert r.status_code == 200
+    assert r.get_json() == {"status": "ok"}

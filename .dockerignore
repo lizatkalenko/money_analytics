@@ -1,0 +1,11 @@
+venv
+.git
+*.db
+.env
+__pycache__
+.pytest_cache
+tests
+frontend
+*.ipynb
+*.txt
+!requirements.txt

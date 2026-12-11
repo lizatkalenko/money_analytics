@@ -179,5 +179,13 @@ def report():
     result["by_category"] = storage.totals_by_category(user["id"])
     return jsonify(result)
 
+@app.get("/health")
+def health():
+    try:
+        storage.connect().execute("SELECT 1").fetchone()
+        return jsonify({"status": "ok"})
+    except Exception:
+        return jsonify({"status": "db_error"}), 503
+
 if __name__ == "__main__":
     app.run(debug=True)
